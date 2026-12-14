@@ -7,3 +7,6 @@ bin/
 
 # Python
 __pycache__/
+
+AGENTS.md
+graphify-out/

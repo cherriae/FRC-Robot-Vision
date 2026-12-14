@@ -5,54 +5,52 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
+    id 'org.wpilib.GradleRIO' version '2027.0.0-alpha-8'
 }
 
 group = 'io.github.aarya470'
 version = project.findProperty('releaseVersion') ?: '0.0.0'
 
+def commandsVersion = project.findProperty('commandsVersion') ?: '3'
+if (!(commandsVersion in ['2', '3'])) {
+    throw new GradleException('commandsVersion must be 2 or 3')
+}
+def libraryArtifact = commandsVersion == '2' ? 'RobotDetection-java' : 'RobotDetection-commands3-java'
+def vendorFile = commandsVersion == '2' ? 'RobotDetection-2027.json' : 'RobotDetection-commands3-2027.json'
+base.archivesName = libraryArtifact
+layout.buildDirectory = layout.projectDirectory.dir("build/commands${commandsVersion}")
+
+sourceSets {
+    main.java.srcDir "src/commands${commandsVersion}/java"
+    test.java.srcDir "src/commands${commandsVersion}Test/java"
+}
+
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
     withSourcesJar()
     withJavadocJar()
 }
 
 repositories {
     mavenCentral()
-    maven { url = 'https://frcmaven.wpi.edu/artifactory/release' }
-    maven { url = 'https://maven.photonvision.org/releases' }
 }
 
-def wpilibVersion = '2026.2.1'
-def photonVersion = 'v2026.3.4'
+configurations {
+    testImplementation.extendsFrom compileOnly
+}
 
 dependencies {
+    annotationProcessor wpi.java.deps.wpilibAnnotations()
+    testAnnotationProcessor wpi.java.deps.wpilibAnnotations()
     // Teams already have WPILib, so it is not bundled
-    compileOnly "edu.wpi.first.wpilibj:wpilibj-java:$wpilibVersion"
-    compileOnly "edu.wpi.first.wpimath:wpimath-java:$wpilibVersion"
-    compileOnly "edu.wpi.first.wpiutil:wpiutil-java:$wpilibVersion"
-    compileOnly "edu.wpi.first.wpiunits:wpiunits-java:$wpilibVersion"
-    compileOnly "edu.wpi.first.ntcore:ntcore-java:$wpilibVersion"
-    compileOnly "edu.wpi.first.hal:hal-java:$wpilibVersion"
-    compileOnly "edu.wpi.first.wpilibNewCommands:wpilibNewCommands-java:$wpilibVersion"
-
-    // Only needed by teams with PhotonVision cameras, so it is not required
-    compileOnly "org.photonvision:photonlib-java:$photonVersion"
-    compileOnly "org.photonvision:photontargeting-java:$photonVersion"
-
-    testImplementation "edu.wpi.first.wpilibj:wpilibj-java:$wpilibVersion"
-    testImplementation "edu.wpi.first.wpimath:wpimath-java:$wpilibVersion"
-    testImplementation "edu.wpi.first.wpiutil:wpiutil-java:$wpilibVersion"
-    testImplementation "edu.wpi.first.wpiunits:wpiunits-java:$wpilibVersion"
-    testImplementation "edu.wpi.first.ntcore:ntcore-java:$wpilibVersion"
-    testImplementation "edu.wpi.first.hal:hal-java:$wpilibVersion"
-    testImplementation "edu.wpi.first.wpilibNewCommands:wpilibNewCommands-java:$wpilibVersion"
-    // Helper libraries WPILib's classes use at run time (robots already have these)
-    testRuntimeOnly "org.ejml:ejml-simple:0.44.0"
-    testRuntimeOnly "com.fasterxml.jackson.core:jackson-annotations:2.19.2"
-    testRuntimeOnly "com.fasterxml.jackson.core:jackson-core:2.19.2"
-    testRuntimeOnly "com.fasterxml.jackson.core:jackson-databind:2.19.2"
-    testRuntimeOnly "us.hebi.quickbuf:quickbuf-runtime:1.4"
+    compileOnly wpi.java.deps.wpilib()
+    compileOnly wpi.java.vendor.java()
+    compileOnly(commandsVersion == '2'
+        ? 'org.wpilib.commandsv2:commandsv2-java:2027.0.0-alpha-8'
+        : 'org.wpilib:commandsv3-java:2027.0.0-alpha-8')
+    nativeDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.desktop)
+    nativeRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.desktop)
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.13.4'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.13.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -60,6 +58,53 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    jvmArgs '--enable-native-access=ALL-UNNAMED',
+        '--add-opens=java.base/jdk.internal.vm=ALL-UNNAMED',
+        '--add-opens=java.base/java.lang=ALL-UNNAMED'
+}
+
+wpi.java.configureTestTasks(test)
+
+tasks.register('generateVendorJson') {
+    def destination = layout.projectDirectory.file("build/vendordeps/${vendorFile}")
+    inputs.property('releaseVersion', project.version.toString())
+    inputs.property('commandsVersion', commandsVersion)
+    outputs.file(destination)
+    doLast {
+        def commands2Uuid = '69302fcf-8d64-4e4a-abe9-2343d663ce20'
+        def commands3Uuid = '61e53855-64aa-45ed-b56e-2684aa3bd8e2'
+        def siteUrl = 'https://aarya470.github.io/FRC-Robot-Vision'
+        def vendor = [
+            fileName: vendorFile,
+            name: "Robot Detection (Commands v${commandsVersion})",
+            version: project.version.toString(),
+            uuid: commandsVersion == '2' ? commands2Uuid : commands3Uuid,
+            wpilibYear: '2027_alpha7',
+            mavenUrls: ["${siteUrl}/repo"],
+            jsonUrl: "${siteUrl}/${vendorFile}",
+            conflictsWith: [[
+                uuid: commandsVersion == '2' ? commands3Uuid : commands2Uuid,
+                errorMessage: 'Install only one Robot Detection command variant.',
+                offlineFileName: commandsVersion == '2'
+                    ? 'RobotDetection-commands3-2027.json' : 'RobotDetection-2027.json'
+            ], [
+                uuid: '50204a77-2ba9-4771-92b3-6e5c6cfebc4c',
+                errorMessage: 'Robot Detection replaces Mercury Vision. Remove MercuryVision.json.',
+                offlineFileName: 'MercuryVision.json'
+            ]],
+            javaDependencies: [[
+                groupId: project.group.toString(), artifactId: libraryArtifact,
+                version: project.version.toString()
+            ]],
+            jniDependencies: [], cppDependencies: []
+        ]
+        destination.asFile.parentFile.mkdirs()
+        destination.asFile.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(vendor)) + '\n'
+    }
+}
+
+tasks.named('build') {
+    dependsOn 'generateVendorJson'
 }
 
 javadoc {
@@ -70,12 +115,12 @@ javadoc {
 publishing {
     publications {
         mavenJava(MavenPublication) {
-            artifactId = 'RobotDetection-java'
+            artifactId = libraryArtifact
             from components.java
         }
     }
     repositories {
-        maven { url = layout.buildDirectory.dir('repo') }
+        maven { url = layout.projectDirectory.dir('build/repo') }
     }
     // ./gradlew publishToMavenLocal also works, for building Reactive Autonomous Pathing locally
 }

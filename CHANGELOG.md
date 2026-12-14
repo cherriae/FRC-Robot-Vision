@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (2027)
+
+- Import the library into WPILib/GradleRIO `2027.0.0-alpha-8` with Java 25 and Gradle 9.4.1.
+- Use official compatible PhotonVision, LimelightLib 2, and Phoenix 6 vendordep manifests.
+- Read LimelightLib 2 typed detections with unshifted angles and nanosecond receive timestamps.
+- Add selectable Commands v2 and v3 builds with shared driving behavior, separate artifacts, and exclusive installation descriptors.
+- Migrate to `org.wpilib` packages, `ChassisVelocities`, and periodic `Telemetry.log` dashboard output.
+- Pin prerelease dependencies instead of running the stable automatic updater; retain the 2026 installation endpoint.
+
 ## 2.0.2
 
 - The code is rewritten in the same simple style as FRC Team 1089's robot code: 4-space indents, plain `if`/`else` instead of `? :`, `new WaitUntilCommand(...)` instead of `Commands.waitUntil(...)`, and fewer comments. Nothing a team calls has changed, and every test still passes.

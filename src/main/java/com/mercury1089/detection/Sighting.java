@@ -1,6 +1,6 @@
 package com.mercury1089.detection;
 
-import edu.wpi.first.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Translation2d;
 
 /** One robot or game piece that a camera sees. */
 // Just holds the info. Camera.java makes these.
@@ -76,7 +76,7 @@ public class Sighting {
 
     /** @return which way it is from the robot: 0 = ahead, 90 = left, -90 = right, 180 = behind */
     public double getAngleDegrees() {
-        return robotRelativePosition.getAngle().getDegrees();
+        return Math.toDegrees(Math.atan2(robotRelativePosition.getY(), robotRelativePosition.getX()));
     }
 
     /** @return when the camera took the picture, in seconds (FPGA time) */

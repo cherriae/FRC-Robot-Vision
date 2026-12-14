@@ -5,9 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
+import com.limelightvision.DetectorTarget;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -107,15 +108,18 @@ public class CameraTest {
 
     @Test
     public void readsLimelightNumbers() {
-        double[] raw = new double[24];
-        raw[0] = 3;
-        raw[1] = -5;
-        raw[2] = 2;
-        raw[12] = 1;
-        raw[13] = 7;
-        raw[14] = -4;
+        DetectorTarget first = new DetectorTarget();
+        first.classId = 3;
+        first.txDegreesNoCrosshair = -5;
+        first.tyDegreesNoCrosshair = 2;
+        DetectorTarget second = new DetectorTarget();
+        second.classId = 1;
+        second.txDegreesNoCrosshair = 7;
+        second.tyDegreesNoCrosshair = -4;
+        second.txDegrees = 30;
+        second.tyDegrees = 20;
         Camera.Frame frame = new Camera.Frame(0);
-        LimelightCamera.readDetections(raw, frame);
+        LimelightCamera.readDetections(new DetectorTarget[] {first, second}, frame);
         assertEquals(2, frame.detections.size());
         assertEquals(3, frame.detections.get(0).classId);
         assertEquals(7, frame.detections.get(1).txDegrees, CLOSE);
@@ -211,7 +215,7 @@ public class CameraTest {
         double takenAt = camera.time;
         camera.getStatus();
         camera.time += 0.1;
-        robot[0] = new Pose2d(2, 0, Rotation2d.kZero);
+        robot[0] = new Pose2d(2, 0, Rotation2d.ZERO);
 
         camera.next = new Camera.Frame(takenAt);
         camera.next.detections.add(new Camera.Detection(0, 0, 0));

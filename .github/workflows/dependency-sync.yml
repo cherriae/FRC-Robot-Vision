@@ -39,8 +39,8 @@ jobs:
       - uses: actions/setup-java@v5
         if: steps.update.outputs.result != 'none'
         with:
-          java-version: '17'
-          distribution: 'zulu'
+          java-version: '25'
+          distribution: 'temurin'
 
       - name: Build and test
         if: steps.update.outputs.result != 'none'

@@ -22,10 +22,9 @@ import re
 import subprocess
 import sys
 import urllib.request
+from pathlib import Path
 
-ROOT = subprocess.run(
-    ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
-).stdout.strip()
+ROOT = Path(__file__).resolve().parents[1]
 WPILIB_METADATA = (
     "https://frcmaven.wpi.edu/artifactory/release/edu/wpi/first/wpilibj/wpilibj-java/maven-metadata.xml"
 )
@@ -109,6 +108,10 @@ def next_version():
 
 
 def update(args):
+    if "org.wpilib.GradleRIO" in read("build.gradle"):
+        print("The 2027 migration pins GradleRIO and official vendordeps; update them together manually.")
+        output("result", "none")
+        return
     if subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout.strip():
         sys.exit("The working tree has changes: start from a clean checkout")
     current_wpilib, current_photon = gradle_version("wpilibVersion"), gradle_version("photonVersion")

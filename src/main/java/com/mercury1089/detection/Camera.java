@@ -1,15 +1,12 @@
 package com.mercury1089.detection;
 
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.interpolation.TimeInterpolatableBuffer;
-import edu.wpi.first.util.sendable.Sendable;
-import edu.wpi.first.util.sendable.SendableBuilder;
-import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.WaitUntilCommand;
-import edu.wpi.first.wpilibj2.command.button.Trigger;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.interpolation.TimeInterpolatableBuffer;
+import org.wpilib.telemetry.TelemetryLoggable;
+import org.wpilib.telemetry.TelemetryTable;
+import org.wpilib.system.Timer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -37,7 +34,7 @@ import java.util.function.Supplier;
  */
 // This is the main file. LimelightCamera and PhotonVisionCamera only read the boxes from the
 // camera. Everything else (turning angles into spots, sorting robots vs pieces) happens in here.
-public abstract class Camera implements Sendable {
+public abstract class Camera extends CameraCommands implements TelemetryLoggable {
     static final double MAX_AGE_SECONDS = 0.25; // forget what we saw if no new picture for this long
     static final double ROBOT_HALF_DEPTH = 0.45; // the camera sees the near side of a robot, the middle is about this much further
 
@@ -235,36 +232,11 @@ public abstract class Camera implements Sendable {
         return status;
     }
 
-    /** A trigger that is true while a robot is closer than this, in meters. */
-    public Trigger robotNearby(double meters) {
-        return new Trigger(() -> seesRobotWithin(meters));
-    }
-
-    /** A trigger that is true while it sees a game piece. */
-    public Trigger gamePieceSeen() {
-        return new Trigger(() -> seesGamePiece());
-    }
-
-    /** A command that waits until it sees a game piece. */
-    public Command waitUntilSeesGamePiece() {
-        return new WaitUntilCommand(() -> seesGamePiece());
-    }
-
-    /** A command that waits until it sees a robot. */
-    public Command waitUntilSeesRobot() {
-        return new WaitUntilCommand(() -> seesRobot());
-    }
-
-    /** A command that waits until no robot is closer than this, in meters. */
-    public Command waitUntilNoRobotWithin(double meters) {
-        return new WaitUntilCommand(() -> !seesRobotWithin(meters));
-    }
-
     @Override
-    public void initSendable(SendableBuilder builder) {
-        builder.addStringProperty("Status", () -> getStatus(), null);
-        builder.addIntegerProperty("Robots seen", () -> getRobots().size(), null);
-        builder.addIntegerProperty("Game pieces seen", () -> getGamePieces().size(), null);
+    public void logTo(TelemetryTable table) {
+        table.log("Status", getStatus());
+        table.log("Robots seen", getRobots().size());
+        table.log("Game pieces seen", getGamePieces().size());
     }
 
     // ---------------------------------------------------------------- the inside stuff
@@ -307,7 +279,7 @@ public abstract class Camera implements Sendable {
 
     /** @return the time now, in seconds. Tests replace this. */
     protected double now() {
-        return Timer.getFPGATimestamp();
+        return Timer.getTimestamp();
     }
 
     // grab the newest picture. every getter calls this, so we skip it if we already did it this loop

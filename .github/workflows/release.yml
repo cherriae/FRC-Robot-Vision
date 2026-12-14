@@ -26,7 +26,7 @@ env:
 
 jobs:
   release:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:
@@ -48,52 +48,24 @@ jobs:
 
       - uses: actions/setup-java@v5
         with:
-          java-version: '17'
-          distribution: 'zulu'
+          java-version: '25'
+          distribution: 'temurin'
 
       - name: Build, test and publish to a local folder
         run: |
           chmod +x gradlew
-          ./gradlew build publish -PreleaseVersion=${{ steps.v.outputs.version }}
+          ./gradlew build publish -PcommandsVersion=2 -PreleaseVersion=${{ steps.v.outputs.version }}
+          ./gradlew build publish -PcommandsVersion=3 -PreleaseVersion=${{ steps.v.outputs.version }}
 
       - name: Make the vendordep site
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          # The FRC year is the year of the WPILib it's built against
-          FRC_YEAR=$(sed -n "s/^def wpilibVersion = '\([0-9]\{4\}\).*/\1/p" build.gradle)
           mkdir -p site/repo
           cp -r build/repo/. site/repo/
-          cat > site/RobotDetection.json <<JSON
-          {
-              "fileName": "RobotDetection.json",
-              "name": "RobotDetection",
-              "version": "${VERSION}",
-              "uuid": "69302fcf-8d64-4e4a-abe9-2343d663ce20",
-              "frcYear": "${FRC_YEAR}",
-              "mavenUrls": [
-                  "${SITE_URL}/repo"
-              ],
-              "jsonUrl": "${SITE_URL}/RobotDetection.json",
-              "conflictsWith": [
-                  {
-                      "uuid": "50204a77-2ba9-4771-92b3-6e5c6cfebc4c",
-                      "errorMessage": "Robot Detection replaces Mercury Vision. Remove MercuryVision.json from vendordeps.",
-                      "offlineFileName": "MercuryVision.json"
-                  }
-              ],
-              "javaDependencies": [
-                  {
-                      "groupId": "io.github.aarya470",
-                      "artifactId": "RobotDetection-java",
-                      "version": "${VERSION}"
-                  }
-              ],
-              "jniDependencies": [],
-              "cppDependencies": []
-          }
-          JSON
-          python3 -m json.tool site/RobotDetection.json > /dev/null
+          cp build/vendordeps/*.json site/
+          python3 -m json.tool site/RobotDetection-2027.json > /dev/null
+          python3 -m json.tool site/RobotDetection-commands3-2027.json > /dev/null
           cat > site/index.html <<HTML
           <!DOCTYPE html>
           <html><head><meta charset="utf-8">
@@ -129,7 +101,9 @@ jobs:
           body = "## What's new\n\n" + "\n".join(notes).strip() + "\n\n"
           body += "## Install\n\n"
           body += "In WPILib VS Code, run **WPILib: Manage Vendor Libraries > Install new libraries (online)** and paste:\n\n"
-          body += "```\n" + site + "/RobotDetection.json\n```\n"
+          body += "Commands v2: " + site + "/RobotDetection-2027.json\n\n"
+          body += "Commands v3: " + site + "/RobotDetection-commands3-2027.json\n\n"
+          body += "Install only one variant, plus its matching WPILib Commands vendordep. See README for camera dependencies.\n"
           open("notes.md", "w", encoding="utf-8").write(body)
           PY
 
@@ -138,6 +112,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          cp site/RobotDetection.json .
           gh release create "v${VERSION}" --title "Robot Detection ${VERSION}" --notes-file notes.md --verify-tag 2>/dev/null             || gh release edit "v${VERSION}" --title "Robot Detection ${VERSION}" --notes-file notes.md
-          gh release upload "v${VERSION}" RobotDetection.json build/libs/*.jar --clobber
+          gh release upload "v${VERSION}" site/RobotDetection*-2027.json build/commands2/libs/*.jar build/commands3/libs/*.jar --clobber

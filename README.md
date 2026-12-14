@@ -4,6 +4,8 @@ See **robots** and **game pieces** with a Limelight or PhotonVision camera, and 
 
 It works on its own: you don't need PathPlanner or any other library.
 
+**`wpilib-2027` migration branch:** targets WPILib/GradleRIO `2027.0.0-alpha-8`, the `2027_alpha7` vendor ecosystem, and Java 25. This is prerelease Systemcore software; use `main` for the 2026 library. See the [official compatibility table](https://github.com/wpilibsuite/SystemcoreTesting#third-party-library-compatibility-by-wpilib-version).
+
 ```java
 if (frontCamera.seesRobotWithin(1.5)) {
     // a robot is close
@@ -17,13 +19,34 @@ if (piece != null) {
 
 ## Install
 
-In WPILib VS Code, run **WPILib: Manage Vendor Libraries > Install new libraries (online)** and paste:
+Choose the Commands v2 or Commands v3 build. Do not install both: WPILib's command vendordeps conflict, and both Robot Detection variants provide the same Java classes.
+
+After a 2027 release is published, install the matching descriptor using **WPILib: Manage Vendor Libraries > Install new libraries (online)**:
 
 ```
-https://aarya470.github.io/FRC-Robot-Vision/RobotDetection.json
+https://aarya470.github.io/FRC-Robot-Vision/RobotDetection-2027.json
+https://aarya470.github.io/FRC-Robot-Vision/RobotDetection-commands3-2027.json
 ```
 
-For PhotonVision cameras, also install the [PhotonLib](https://docs.photonvision.org/en/latest/docs/programming/photonlib/adding-vendordep.html) vendor library (its version must match PhotonVision on your coprocessor). Limelights need nothing extra.
+Install the matching **Commands V2** or **Commands v3** vendordep from WPILib. Install the camera vendor library you use:
+
+- **PhotonVision:** the official [pinned development vendordep](https://github.com/PhotonVision/photonvision/releases/download/Dev/photonlib-v2027.0.0-alpha-2-90-g36248706.json), version `dev-v2027.0.0-alpha-2-90-g36248706`. Match the coprocessor version; the older `v2027.0.0-alpha-2` release is not compatible with Alpha 7/8.
+- **Limelight:** [LimelightLib 2](https://limelightvision.github.io/limelightlib-public/LimelightLib-alpha7.json), version `2027.1.6-alpha7`. The adapter reads its typed MessagePack results; camera firmware must support that protocol. Geometry uses angles without crosshair offsets, as the previous raw detections did.
+- **CTRE:** the supplied Phoenix 6 `26.70.0-alpha-2` manifest is included in `vendordeps/`, sourced from the [official vendor registry](https://github.com/wpilibsuite/vendor-json-repo/blob/main/2027_alpha7/Phoenix6-26.70.0-alpha-2.json). It is optional in consuming robot projects; driving still uses a callback rather than CTRE-specific APIs.
+
+## Build locally
+
+Set `JAVA_HOME` to the WPILib Java 25 JDK. On Windows it is normally `C:\Users\Public\wpilib\2027_alpha7\jdk`. Use `./gradlew` instead of `.\gradlew.bat` on Linux/macOS.
+
+```powershell
+.\gradlew.bat build -PcommandsVersion=2
+.\gradlew.bat build -PcommandsVersion=3
+.\gradlew.bat publishToMavenLocal -PcommandsVersion=3 '-PreleaseVersion=3.0.0-alpha.1'
+```
+
+Commands v3 is the default; select `-PcommandsVersion=2` for v2 compatibility. Outputs stay separate in `build/commands2/` and `build/commands3/`; installation descriptors go to `build/vendordeps/`. Local Maven coordinates are `io.github.aarya470:RobotDetection-java:<version>` for v2 and `io.github.aarya470:RobotDetection-commands3-java:<version>` for v3. Dependencies are not bundled. Run `python -m unittest discover -s tools -p 'test_*.py'` for tooling checks.
+
+Shared camera and driving logic lives in `src/main/java`; framework adapters live in `src/commands2/java` and `src/commands3/java`. The same public `Camera` convenience methods return types from the selected command framework.
 
 ## Set up a camera
 
@@ -72,6 +95,8 @@ A `Sighting` has `getDistanceMeters()`, `getAngleDegrees()` (0 ahead, 90 left), 
 
 ## Commands and triggers
 
+For **Commands v2**, import `org.wpilib.command2.Command` and use a drivetrain implementing `org.wpilib.command2.Subsystem`. WPILib 2027 renamed `ChassisSpeeds` to `org.wpilib.math.kinematics.ChassisVelocities`; callback velocities remain meters/second and radians/second.
+
 ```java
 frontCamera.robotNearby(1.5).onTrue(new PrintCommand("Robot close!"));
 intakeCamera.gamePieceSeen().whileTrue(leds.showGreen());
@@ -81,7 +106,7 @@ Command waitForClearPath = frontCamera.waitUntilNoRobotWithin(2.0);
 
 Command getPiece = new DriveToGamePieceCommand(
         intakeCamera,
-        (speeds) -> drivetrain.driveRobotRelative(speeds),   // your method that takes robot-relative ChassisSpeeds
+        (speeds) -> drivetrain.driveRobotRelative(speeds),   // accepts robot-relative ChassisVelocities
         2.0,                              // top speed, meters per second
         true,                             // true if the intake is on the back
         0.5,                              // stop when the piece is this close to the robot's center
@@ -90,6 +115,21 @@ Command getPiece = new DriveToGamePieceCommand(
 ```
 
 `DriveToGamePieceCommand` drives forward and turns, so it works on any drivetrain. It sticks with the closest piece and stops when it gets there. If the piece goes under the bumper (out of view) while close and straight ahead, it creeps the rest of the way. If something could block the robot, add `.withTimeout(3)`.
+
+For **Commands v3**, the drivetrain implements `org.wpilib.command3.Mechanism`; use the v3 artifact and coroutine factory:
+
+```java
+import static org.wpilib.units.Units.Seconds;
+import org.wpilib.command3.Command;
+import org.wpilib.command3.Scheduler;
+
+Command getPiece = DriveToGamePieceCommand.create(
+    intakeCamera, drivetrain::driveRobotRelative, 2.0, true, 0.5, drivetrain)
+    .withTimeout(Seconds.of(3));
+intakeCamera.gamePieceSeen().onTrue(getPiece);
+```
+
+Run `Scheduler.getDefault().run()` once per robot loop to evaluate triggers and advance commands. The v3 command yields between driving iterations and stops the drivetrain through its exit callback on completion, cancellation, or interruption. Do not use v2 composition methods such as `deadlineFor` on a v3 command.
 
 ## A detection model for a new game
 
@@ -105,14 +145,9 @@ Each season has new game pieces, so you need a new model after kickoff. Nothing 
 6. **Check the camera height.** The camera's lens must be at least about 0.15 m above or below the middle of what it looks for, or it can't tell how far away it is. Run `tools/camera_check.py` with a game piece at a measured distance.
 7. **Test it**: put the dashboard entry on screen and check the status says `OK` and the distances are right.
 
-## Staying up to date (automatic)
+## Updating the prerelease dependencies
 
-The **Follow WPILib and PhotonLib** workflow (`.github/workflows/dependency-sync.yml`, using `tools/dependency_sync.py`) runs every morning:
-
-- **A newer WPILib or PhotonLib in the same FRC year:** it builds and tests Robot Detection with them and, if that passes, pushes the change to main. No release: teams' projects choose their own versions, so this just checks Robot Detection still works with the newest ones.
-- **A new FRC year** (once WPILib and PhotonLib both have a stable release for it): it builds and tests with them and, if that passes, publishes the next version marked for the new year. Reactive Autonomous Pathing's own update waits for this release.
-
-If the build or a test fails, it pushes the work to a `dependency-sync` branch and opens an issue instead. Run it any time from **Actions > Follow WPILib and PhotonLib > Run workflow**.
+The stable dependency updater intentionally does nothing on this GradleRIO migration branch. Update the GradleRIO version, command dependency version, and official JSON files in `vendordeps/` together, following the compatibility table. Run both builds before accepting an update. Do not substitute a 2026 or early-2027 PhotonLib release for the pinned compatible development build.
 
 ## Simulation
 
@@ -121,10 +156,10 @@ If the build or a test fails, it pushes the work to a `dependency-sync` branch a
 ## Dashboard and problems
 
 ```java
-SmartDashboard.putData("Front camera", frontCamera);
+org.wpilib.telemetry.Telemetry.log("Front camera", frontCamera);
 ```
 
-This shows the status and how many robots and game pieces it sees. If the status isn't `OK`, it says why:
+Call this periodically, rather than once during construction: WPILib 2027 replaced `Sendable`/SmartDashboard with telemetry. This shows the status and how many robots and game pieces it sees. If the status isn't `OK`, it says why:
 
 | Status | What to do |
 | --- | --- |
@@ -139,7 +174,7 @@ This shows the status and how many robots and game pieces it sees. If the status
 
 ## Making a release (maintainers)
 
-Add a `## X.Y.Z` section to `CHANGELOG.md`, then push a tag like `vX.Y.Z`. The release workflow builds the library and puts it, with `RobotDetection.json`, on GitHub Pages.
+Add a version section such as `## 3.0.0-alpha.1` to `CHANGELOG.md`, then push the matching tag. The release workflow tests and publishes both command variants and their `*-2027.json` descriptors. It preserves the existing 2026 `RobotDetection.json` endpoint. No 2027 release is implied by creating or building this branch.
 
 ## Use it with PathPlanner
 

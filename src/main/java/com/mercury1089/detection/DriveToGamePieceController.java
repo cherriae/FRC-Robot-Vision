@@ -1,27 +1,13 @@
 package com.mercury1089.detection;
 
-import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.kinematics.ChassisSpeeds;
-import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.Subsystem;
+import org.wpilib.math.util.MathUtil;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.kinematics.ChassisVelocities;
 import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
 
 /**
- * Drives to a game piece the camera sees, turning to face it. Works with any drivetrain that can
- * drive forward and turn. Add {@code .withTimeout(3)} if something could block it.
- *
- * <pre>{@code
- * new DriveToGamePieceCommand(
- *         intakeCamera,
- *         drivetrain::driveRobotRelative, // your method that takes robot-relative ChassisSpeeds
- *         2.0,                            // top speed, meters per second
- *         false,                          // true if the intake is on the back
- *         0.5,                            // stop when the piece is this close to the robot's center
- *         drivetrain)
- *     .deadlineFor(yourIntakeCommand);
- * }</pre>
+ * Shared target tracking and driving behavior for both command frameworks.
  */
 // How it works:
 //   1. pick the closest piece and STICK with that one (don't jump to a different piece)
@@ -29,7 +15,7 @@ import java.util.function.Consumer;
 //   3. right at the end the piece goes under the bumper and the camera can't see it. if it was
 //      close and almost straight ahead, keep driving slowly "blind" for as long as it should take
 //   4. stop when it's close enough, after the blind push, or if a far away piece disappears
-public class DriveToGamePieceCommand extends Command {
+class DriveToGamePieceController {
     static final double TURN_GAIN = 3.0; // how hard it turns toward the piece
     static final double DRIVE_GAIN = 1.5; // how fast it drives for how far away the piece is
     static final double MAX_TURN_SPEED = 3.0; // rad/s
@@ -40,10 +26,11 @@ public class DriveToGamePieceCommand extends Command {
     static final double BLIND_MAX_ANGLE_DEGREES = 15.0; // only blind push if the piece was almost straight ahead
 
     private final Camera camera;
-    private final Consumer<ChassisSpeeds> driveRobotRelative;
+    private final Consumer<ChassisVelocities> driveRobotRelative;
     private final double maxSpeed;
     private final boolean intakeOnBack;
     private final double arriveDistance;
+    private final DoubleSupplier clock;
     private boolean arrived = false;
     private double lastSeenTime = 0.0;
     private Translation2d lockedPiece = null; // the piece we picked (from the robot)
@@ -53,29 +40,28 @@ public class DriveToGamePieceCommand extends Command {
 
     /**
      * @param camera the camera that sees game pieces
-     * @param driveRobotRelative your drivetrain's method that takes robot-relative ChassisSpeeds
+     * @param driveRobotRelative your drivetrain's method that takes robot-relative ChassisVelocities
      * @param maxSpeed the fastest to drive, in meters per second
      * @param intakeOnBack true if the intake is on the back, so the robot backs onto the piece
      * @param arriveDistance stop when the piece is this close to the robot's center, in meters. Use
      *     about half your robot's length with bumpers, where the intake grabs it.
-     * @param drivetrain your drivetrain subsystem
+     * @param clock the current time in seconds
      */
-    public DriveToGamePieceCommand(
+    DriveToGamePieceController(
             Camera camera,
-            Consumer<ChassisSpeeds> driveRobotRelative,
+            Consumer<ChassisVelocities> driveRobotRelative,
             double maxSpeed,
             boolean intakeOnBack,
             double arriveDistance,
-            Subsystem drivetrain) {
+            DoubleSupplier clock) {
         this.camera = camera;
         this.driveRobotRelative = driveRobotRelative;
         this.maxSpeed = maxSpeed;
         this.intakeOnBack = intakeOnBack;
         this.arriveDistance = arriveDistance;
-        addRequirements(drivetrain);
+        this.clock = clock;
     }
 
-    @Override
     public void initialize() {
         arrived = false;
         lockedPiece = null;
@@ -84,7 +70,6 @@ public class DriveToGamePieceCommand extends Command {
         lastSeenTime = now();
     }
 
-    @Override
     public void execute() {
         Sighting seen = findLockedPiece();
 
@@ -97,7 +82,7 @@ public class DriveToGamePieceCommand extends Command {
             lastSeenTime = now();
             if (piece.getNorm() <= arriveDistance) {
                 arrived = true;
-                driveRobotRelative.accept(new ChassisSpeeds());
+                driveRobotRelative.accept(new ChassisVelocities());
                 return;
             }
             driveRobotRelative.accept(speedsToward(piece, maxSpeed, intakeOnBack));
@@ -108,7 +93,7 @@ public class DriveToGamePieceCommand extends Command {
         boolean wasClose = lockedPiece != null && lockedPiece.getNorm() < CLOSE_DISTANCE;
         boolean wasAhead = lockedPiece != null && Math.abs(angleFromIntake(lockedPiece)) <= BLIND_MAX_ANGLE_DEGREES;
         if (!wasClose || !wasAhead) {
-            driveRobotRelative.accept(new ChassisSpeeds());
+            driveRobotRelative.accept(new ChassisVelocities());
             return;
         }
 
@@ -121,13 +106,12 @@ public class DriveToGamePieceCommand extends Command {
         }
         if (now() - lastSeenTime >= blindSeconds) {
             arrived = true;
-            driveRobotRelative.accept(new ChassisSpeeds());
+            driveRobotRelative.accept(new ChassisVelocities());
             return;
         }
         driveRobotRelative.accept(blindSpeeds());
     }
 
-    @Override
     public boolean isFinished() {
         if (arrived) {
             return true;
@@ -135,9 +119,8 @@ public class DriveToGamePieceCommand extends Command {
         return !drivingBlind && now() - lastSeenTime >= LOST_TIMEOUT;
     }
 
-    @Override
-    public void end(boolean interrupted) {
-        driveRobotRelative.accept(new ChassisSpeeds());
+    public void stop() {
+        driveRobotRelative.accept(new ChassisVelocities());
     }
 
     // find our piece in what the camera sees now (null if it's not there)
@@ -178,37 +161,37 @@ public class DriveToGamePieceCommand extends Command {
 
     // the time now (tests swap this out)
     double now() {
-        return Timer.getFPGATimestamp();
+        return clock.getAsDouble();
     }
 
     private double blindSpeed() {
         return Math.min(BLIND_SPEED, maxSpeed);
     }
 
-    private ChassisSpeeds blindSpeeds() {
+    private ChassisVelocities blindSpeeds() {
         double speed = blindSpeed();
         if (intakeOnBack) {
             speed = -speed;
         }
-        return new ChassisSpeeds(speed, 0.0, 0.0);
+        return new ChassisVelocities(speed, 0.0, 0.0);
     }
 
     // turn toward the target, and drive forward more the more we're facing it
     // (cos = 1 when facing it, 0 when it's off to the side, so we don't drive sideways past it)
-    static ChassisSpeeds speedsToward(Translation2d target, double maxSpeed, boolean intakeOnBack) {
+    static ChassisVelocities speedsToward(Translation2d target, double maxSpeed, boolean intakeOnBack) {
         double angleToTarget = Math.atan2(target.getY(), target.getX());
         if (intakeOnBack) {
             angleToTarget = MathUtil.angleModulus(angleToTarget - Math.PI);
         }
 
         double turnSpeed = TURN_GAIN * angleToTarget;
-        turnSpeed = MathUtil.clamp(turnSpeed, -MAX_TURN_SPEED, MAX_TURN_SPEED);
+        turnSpeed = Math.clamp(turnSpeed, -MAX_TURN_SPEED, MAX_TURN_SPEED);
 
         double driveSpeed = Math.min(maxSpeed, DRIVE_GAIN * target.getNorm());
         driveSpeed = driveSpeed * Math.max(0.0, Math.cos(angleToTarget));
         if (intakeOnBack) {
             driveSpeed = -driveSpeed;
         }
-        return new ChassisSpeeds(driveSpeed, 0.0, turnSpeed);
+        return new ChassisVelocities(driveSpeed, 0.0, turnSpeed);
     }
 }
